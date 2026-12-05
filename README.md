@@ -163,6 +163,15 @@ The car stops on its own if no `CM` packet arrives for 0.5 s (failsafe).
 
 ## 4. Results (summary)
 
+**VOC survey of the test room** (after exploration; 25 points measured, 4 skipped):
+
+<p align="center">
+  <img src="docs/voc_survey.png" alt="VOC survey map of the test room" width="100%">
+</p>
+
+The VOC level is clearly higher in the left and middle parts of the room (peak +197 SGP40 raw ticks above the cleanest
+10 % of the points), while the large room on the right is the cleanest.
+
 **Real car, same room (≈ 23 m²), same start:**
 
 | Method | n | Time (s) | Route (m) |
