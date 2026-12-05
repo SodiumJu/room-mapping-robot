@@ -1,0 +1,2 @@
+# keep Linux line endings for shell scripts (run_tid.sh, run_explore_voc.sh run on Linux / WSL)
+*.sh text eol=lf

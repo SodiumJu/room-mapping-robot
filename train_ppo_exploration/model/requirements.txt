@@ -1,0 +1,5 @@
+# install torch first for your CUDA version, e.g.  pip install torch --index-url https://download.pytorch.org/whl/cu124
+torch>=2.1
+numpy>=1.24
+scipy>=1.10        # used by ../rl/room_env.py (planner)
+matplotlib>=3.7    # only for evaluate.py --render

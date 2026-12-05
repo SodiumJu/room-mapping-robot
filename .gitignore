@@ -1,0 +1,27 @@
+# ---- secrets: Wi-Fi passwords and the relay address (copy car_config.example.h -> car_config.h) ----
+car_firmware/main/car_config.h
+
+# ---- not uploaded (large files / private / old versions) ----
+vedios/
+model_checkpoints/
+paper/
+experiments/real_room_experiments/
+RL_design.md
+pc/deprecated/
+train_ppo_exploration/_backup_before_server_sync/
+
+# ---- build output and caches ----
+car_firmware/build/
+car_firmware/sdkconfig.old
+__pycache__/
+*.pyc
+.tid/
+train_ppo_exploration/model/runs/
+train_ppo_exploration/test_model/
+*.pt
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
