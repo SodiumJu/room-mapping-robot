@@ -1,5 +1,11 @@
 # Room-Mapping Robot (ECE 655L Final Project)
 
+<p align="center">
+  <img src="docs/demo_rl_exploration.gif" alt="RL planner exploring the room: the car (left) and the live SLAM map in rviz (right)" width="100%">
+  <br>
+  <em>RL planner (PPO) exploring the test room, 4x speed. Left: the car. Right: the live SLAM map in rviz with the route (green).</em>
+</p>
+
 A small 2-wheel robot that explores a room on its own, builds a 2D map with a LiDAR, and measures air quality (VOC) on the map. Three ways of choosing where to explore are compared on the real car and in a simulator:
 
 1. **Frontier exploration**: a classic rule-based baseline.
@@ -14,16 +20,9 @@ The design rule is **"MCU drives, PC thinks"**:
 
 ## 1. System overview
 
-```
- ESP32-S3 (car_firmware, ESP-IDF)                       PC (WSL Ubuntu 24.04, ROS 2 Jazzy)
- ├─ core 0: lidar task  (LD19 UART → "LD" packets)       car_bridge.py   UDP ↔ ROS topics (/scan /odom /imu /voc_raw ← /cmd_vel)
- ├─ core 0: voc task    (SGP40 I²C → "VC" packets)       slam_toolbox    /scan + odometry → /map (5 cm cells)
- └─ core 1: control task 50 Hz                           explore_frontier.py / rl_explore.py / car_agent.py → /cmd_vel
-      receive "CM" (v, ω) → wheel speeds → PWM            voc_survey.py   drives to grid points, measures VOC
-      send "TM" (encoders + IMU)                          rviz2           live view
-            │                                                    │
-            └──────── UDP over Wi-Fi (direct, or via an AWS EC2 UDP relay) ────────┘
-```
+<p align="center">
+  <img src="docs/system_diagram.png" alt="System overview: ESP32-S3 firmware, AWS EC2 UDP relay, and the ROS 2 software on the PC" width="100%">
+</p>
 
 **UDP packets** (little-endian; car port 9000, PC port 9001):
 
