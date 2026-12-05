@@ -16,7 +16,7 @@
 //     PC:  ros2 launch ./mapping.launch.py robot_ip:=<RELAY_IP> robot_port:=9002 cmd_timeout:=0.5
 // 0 = direct mode on the same Wi-Fi as the PC (as before):  robot_ip:=<car IP>
 #define USE_RELAY   1
-#define RELAY_IP    "CHANGE_ME"         // EC2 Elastic IP (ECE655, us-east-2)
+#define RELAY_IP    "CHANGE_ME"         // public IP of your EC2 UDP relay (an Elastic IP keeps it fixed)
 #define RELAY_PORT  9001                   // relay.py --car-port
 
 // =================== car geometry (measure) ===================
