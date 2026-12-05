@@ -31,6 +31,8 @@ More details:
 Files outside this folder that belong to the experiments:
 
 - `final project/model_checkpoints/ckpt_00921600.pt`: the checkpoint used in the report (921,600 steps).
+  Not in git: download it from the [v1.0 release](https://github.com/SodiumJu/room-mapping-robot/releases/tag/v1.0), or from the repo root run
+  `gh release download v1.0 -p "ckpt_00921600.pt" -D model_checkpoints`.
 - `final project/experiments/eval_held_out_50_maps/`: its test results (`eval_stage1_50maps.json`, one pose CSV and one
   GIF per test map).
 

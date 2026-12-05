@@ -8,6 +8,7 @@ paper/
 experiments/real_room_experiments/
 RL_design.md
 pc/deprecated/
+pc/tools/
 train_ppo_exploration/_backup_before_server_sync/
 
 # ---- build output and caches ----

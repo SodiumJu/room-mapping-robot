@@ -1,4 +1,10 @@
-# Room-Mapping Robot (ECE 655L Final Project)
+# Room-Mapping Robot
+
+<p align="center">
+  <img src="docs/demo_rl_exploration.gif" alt="RL planner exploring the room: the car (left) and the live SLAM map in rviz (right)" width="100%">
+  <br>
+  <em>RL planner (PPO) exploring the test room (4x speed). Left: the car. Right: the live SLAM map in rviz with the route (green).</em>
+</p>
 
 A small 2-wheel robot that explores a room on its own, builds a 2D map with a LiDAR, and measures air quality (VOC) on the map. Three ways of choosing where to explore are compared on the real car and in a simulator:
 
@@ -14,16 +20,14 @@ The design rule is **"MCU drives, PC thinks"**:
 
 ## 1. System overview
 
-```
- ESP32-S3 (car_firmware, ESP-IDF)                       PC (WSL Ubuntu 24.04, ROS 2 Jazzy)
- ├─ core 0: lidar task  (LD19 UART → "LD" packets)       car_bridge.py   UDP ↔ ROS topics (/scan /odom /imu /voc_raw ← /cmd_vel)
- ├─ core 0: voc task    (SGP40 I²C → "VC" packets)       slam_toolbox    /scan + odometry → /map (5 cm cells)
- └─ core 1: control task 50 Hz                           explore_frontier.py / rl_explore.py / car_agent.py → /cmd_vel
-      receive "CM" (v, ω) → wheel speeds → PWM            voc_survey.py   drives to grid points, measures VOC
-      send "TM" (encoders + IMU)                          rviz2           live view
-            │                                                    │
-            └──────── UDP over Wi-Fi (direct, or via an AWS EC2 UDP relay) ────────┘
-```
+<p align="center">
+  <img src="docs/system_diagram.png" alt="System overview: ESP32-S3 firmware, AWS EC2 UDP relay, and the ROS 2 software on the PC" width="100%">
+</p>
+
+**The AWS EC2 relay is optional.** It is only needed when the car and the PC are on different networks.
+If both are on the same 2.4 GHz Wi-Fi, set `USE_RELAY 0` in `car_firmware/main/car_config.h` and the car talks
+directly to the PC (`robot_ip:=<car IP>`, port 9000); everything else works the same.
+See [6.1](#61-firmware-toolchain-windows) (firmware settings) and [6.4](#64-optional-ec2-udp-relay-car-and-pc-on-different-networks) (relay setup).
 
 **UDP packets** (little-endian; car port 9000, PC port 9001):
 
@@ -97,7 +101,6 @@ The car stops on its own if no `CM` packet arrives for 0.5 s (failsafe).
 2. **BFS** from the robot gives the route distance to every cell. Cells near walls get extra cost.
 3. **Goal** for each edge: the closest reachable cell at the edge.
 4. **Cost** = route distance − bonus for a long edge (≤ 0.45) + penalty for turning around (≤ 0.4). The cheapest edge becomes the goal and is kept until it is reached, explored, or unreachable. A new edge < 1 m away on the way is visited first.
-   - A newer variant with viewpoints (look at an edge from up to 0.7 m away), 1 m edge pieces and IMU bump detection is kept in `pc/deprecated/explore_frontier_latest.py`. Most real-car frontier runs in the results used the version above.
 5. **Nudge at the start**: if the first, spotty map has no usable edge, drive up to 0.7 m toward open space and look again.
 6. **A\*** on the 5 cm map, with extra cost near walls, is smoothed into straight segments and re-planned every 4 s.
 7. **Pure-pursuit-style tracking** at 10 Hz:
@@ -128,10 +131,10 @@ The car stops on its own if no `CM` packet arrives for 0.5 s (failsafe).
   - Entropy coef. 0.01, value coef. 0.5, grad-norm clip 0.5, target KL 0.03.
 - **Simulator** (`train_ppo_exploration/rl/room_env.py`):
   - Procedural floor plans (`rl/gen_maps.py`: single room, apartment by BSP split, office with corridor, L-shape, hall).
-  - LiDAR drop-out and noise model measured on the real car (`pc/scan_stats.py`), with ±50 % domain randomization.
+  - LiDAR drop-out and noise model measured on the real car, with ±50 % domain randomization.
   - SLAM-like mapping (a scan after 0.15 m of travel) and a Dijkstra planner.
 - **Curriculum** (switched by training steps): single rooms (0–0.3 M) → + apartments (0.3–1 M) → all layouts.
-  - The deployed checkpoint `model_checkpoints/ckpt_00921600.pt` (921,600 steps) is still in stage 2.
+  - The deployed checkpoint (921,600 steps) is still in stage 2.
 - **Real car** (`pc/rl_explore.py`): builds exactly the same observation from the SLAM map and drives with explore_frontier's planner and safety code.
   - `coverage` is estimated as known free area ÷ `area_m2` (an assumed room size).
 
@@ -153,12 +156,21 @@ The car stops on its own if no `CM` packet arrives for 0.5 s (failsafe).
 ### 3.7 Calibration
 
 - **Distance**: drive 1 m. Odometry first said 0.90 m, so the effective wheel diameter was set to 66.9 mm.
-- **Rotation**: turn exactly 3 times. This gives gyro scale 1.025 and effective wheel base 0.1356 m. Checked later with `rotation_test.py` (LiDAR scan matching).
+- **Rotation**: turn exactly 3 times. This gives gyro scale 1.025 and effective wheel base 0.1356 m.
 - **Max wheel speed**: 0.47 m/s at 80 % PWM, giving 0.62 m/s at 100 % under the MIN_PWM model.
 
 ---
 
 ## 4. Results (summary)
+
+**VOC survey of the test room** (after exploration; 25 points measured, 4 skipped):
+
+<p align="center">
+  <img src="docs/voc_survey.png" alt="VOC survey map of the test room" width="100%">
+</p>
+
+The VOC level is clearly higher in the left and middle parts of the room (peak +197 SGP40 raw ticks above the cleanest
+10 % of the points), while the large room on the right is the cleanest.
 
 **Real car, same room (≈ 23 m²), same start:**
 
@@ -178,12 +190,11 @@ The car stops on its own if no `CM` packet arrives for 0.5 s (failsafe).
 | Median time ratio RL / frontier (t90) | 0.65 | — |
 
 Raw data:
-- Real car: `experiments/real_room_experiments/`
 - Simulator: `experiments/eval_held_out_50_maps/eval_stage1_50maps.json` and `train_ppo_exploration/rl/frontier_test_maps.json`
 
 ---
 
-## 5. Code map (the files actually used)
+## 5. Code map
 
 ```
 final project/
@@ -199,24 +210,16 @@ final project/
 │  ├─ voc_survey.py         VOC grid survey after exploring
 │  ├─ voc_logger.py         VOC + position logger, VOC map plots
 │  ├─ run_explore_voc.sh    one command: launch → explore → VOC survey
-│  ├─ relay.py              UDP relay, runs on the EC2 VM
-│  ├─ teleop_udp.py         keyboard driving without ROS (first tests, calibration)
-│  ├─ teleop_arrows.py      arrow-key driving through /cmd_vel
-│  ├─ rotation_test.py      gyro scale / scan lag test with LiDAR scan matching
-│  └─ scan_stats.py         LiDAR drop-out / noise statistics → simulator parameters
+│  └─ AWS_EC2/relay.py      UDP relay, runs on the EC2 VM
 ├─ train_ppo_exploration/
 │  ├─ rl/                   simulator: room_env.py, gen_maps.py, load_maps.py, baselines.py,
 │  │                        run_baselines.py, test_env.py, replay_trajectory.py (GIF), test_maps/ (50 maps)
 │  └─ model/                unet.py, train_ppo.py, evaluate.py, vec_env.py, ppo_utils.py
-├─ model_checkpoints/       ckpt_00921600.pt (trained policy)
+├─ model_checkpoints/       trained policy (.pt), not in git: download it from the v1.0 release (see 7.3)
 ├─ experiments/             new runs are saved here (room_*, rl_explore_*, agent_*, voc_survey_*)
-│  ├─ real_room_experiments/  the real-car runs of the report: room_* (frontier), rl_explore_*, claude_agent_*, voc_survey_*
 │  └─ eval_held_out_50_maps/  simulator test of the RL checkpoint: one CSV + GIF per map, eval JSON
-├─ vedios/                  demo videos used in the slides
-└─ RL_design.md             full RL design notes
+└─ docs/                    pictures used in this README
 ```
-
-**Backups**: older versions and one-time setup tools (`*_before_*.py`, `explore_frontier_v1.py`, `explore_wall.py`, `lidar_check.py` for checking the LiDAR direction) are in `pc/deprecated/`, kept only for reference.
 
 ---
 
@@ -227,7 +230,8 @@ Tested on Windows 11 + WSL2 (Ubuntu 24.04). A native Ubuntu 24.04 machine works 
 ### 6.1 Firmware toolchain (Windows)
 
 1. Install **ESP-IDF v5.5** with the Espressif Windows installer, then open the "ESP-IDF 5.5 CMD/PowerShell" shortcut.
-2. Edit `car_firmware/main/car_config.h`:
+2. Copy `car_firmware/main/car_config.example.h` to `car_firmware/main/car_config.h` (this file is not in git,
+   because it holds your Wi-Fi passwords), then edit it:
    - `WIFI_SSID`/`WIFI_PASS` and `WIFI_SSID2`/`WIFI_PASS2`. The network must be **2.4 GHz**.
    - `USE_RELAY` and `RELAY_IP`: use `0` for a direct LAN connection.
    - **Don't publish this file with real passwords.**
@@ -280,12 +284,12 @@ Keep numpy from apt (1.26); don't upgrade it with pip, or ROS may break.
 
 1. Launch a small Ubuntu VM and give it an **Elastic IP**.
 2. Security group: inbound **UDP 9001** (car) and **UDP 9002** (PC).
-3. Copy `pc/relay.py` to the VM and run it:
+3. Copy `pc/AWS_EC2/relay.py` to the VM and run it:
    ```bash
    cd ~/relay && nohup python3 relay.py --pc-ip <your home public IP> > relay.log 2>&1 &
    tail -n 5 relay.log        # should show "car is at ..." and "PC is at ..."
    ```
-4. Firmware: `USE_RELAY 1`, `RELAY_IP "<Elastic IP>"`.
+4. Firmware: in `car_firmware/main/car_config.h` set `USE_RELAY 1` and `RELAY_IP "<Elastic IP>"`, then re-flash.
 5. On the PC, use `robot_ip:=<Elastic IP> robot_port:=9002`.
 6. Don't use a full-tunnel VPN on the PC during runs: it changes the public IP, and `--pc-ip` then blocks the commands.
 
@@ -306,34 +310,16 @@ cd "/mnt/c/Users/<you>/Desktop/Duke 1st semester/Full-Stack IoT Systems/final pr
 
 Replace `<CAR>` with the car's IP (direct mode, port 9000) or with `<Elastic IP> robot_port:=9002` (relay mode). **Restart the launch after every car reboot**: the odometry would jump otherwise.
 
-### 7.1 First test and calibration (no ROS)
-
-```bash
-python3 teleop_udp.py <car IP>       # keys: 1/2 one wheel, 4 = 80 % PWM, w/s/a/d drive, o reset odometry, q quit
-```
-
-Check the motor and encoder directions, `TICKS_PER_REV` and `MAX_WHEEL_SPEED`; then drive 1 m and turn 3 times. Details: [Appendix A.2–A.4](#a2-motor-and-encoder-directions-wheels-off-the-ground).
-
-### 7.2 Mapping by hand
-
-```bash
-ros2 launch ./mapping.launch.py robot_ip:=<CAR>                 # terminal 1: bridge + SLAM + rviz
-ros2 run teleop_twist_keyboard teleop_twist_keyboard \
-     --ros-args -p speed:=0.12 -p turn:=0.6                     # terminal 2
-```
-
-The bridge log should show `car 50 Hz  scan 10 Hz` every 2 s. First time: check the LiDAR direction ([Appendix A.5](#a5-lidar-position-and-direction-do-this-before-any-mapping)); mapping tips in A.6.
-
-### 7.3 Frontier exploration (baseline)
+### 7.1 Frontier exploration (baseline)
 
 ```bash
 ros2 launch ./mapping.launch.py robot_ip:=<CAR> cmd_timeout:=0.5     # terminal 1
 python3 explore_frontier.py --ros-args -p return_home:=false         # terminal 2
 ```
 
-The map, route picture and `stats.txt` go to `experiments/room_<date>_<time>/`. Another folder: `-p save_dir:=/path/to/folder` (also works for `rl_explore.py`). Other parameters: [Appendix A.7](#a7-explore_frontierpy-parameters). Stop explore before closing the launch.
+The map, route picture and `stats.txt` go to `experiments/room_<date>_<time>/`. Another folder: `-p save_dir:=/path/to/folder` (also works for `rl_explore.py`). Other parameters: [Appendix A.4](#a4-explore_frontierpy-parameters). Stop explore before closing the launch.
 
-### 7.4 Explore + VOC survey in one command
+### 7.2 Explore + VOC survey in one command
 
 Switch the car on ≥ 2 min before (SGP40 warm-up), with the relay running:
 
@@ -344,7 +330,14 @@ bash run_explore_voc.sh logger     # explore, then log VOC where the car stopped
 python3 voc_survey.py --render ../experiments/voc_survey_<date>_<time>     # redraw the VOC map
 ```
 
-### 7.5 RL planner on the car
+### 7.3 RL planner on the car
+
+**Trained checkpoint** (not in git): download `ckpt_00921600.pt` from the [v1.0 release](https://github.com/SodiumJu/room-mapping-robot/releases/tag/v1.0) into
+`model_checkpoints/`, or with the GitHub CLI:
+
+```bash
+gh release download v1.0 -p "ckpt_00921600.pt" -D model_checkpoints     # run in the repo root
+```
 
 ```bash
 ros2 launch ./mapping.launch.py robot_ip:=<CAR> cmd_timeout:=0.5
@@ -358,7 +351,7 @@ python3 rl_explore.py --ros-args -p area_m2:=23.0      # set area_m2 to the real
   - or the map stopped growing.
 - Output: `experiments/rl_explore_<date>_<time>/`, including `rl_steps.csv`.
 
-### 7.6 LLM agent
+### 7.4 LLM agent
 
 ```bash
 ros2 launch ./mapping.launch.py robot_ip:=<CAR> cmd_timeout:=0.5
@@ -368,7 +361,7 @@ curl localhost:8765/help
 
 Give the agent (for example Claude Code) the prompt from the claude.ai project doc `agent-prompt.md`. It is not in this folder; copy it here if you want it next to the code. Ctrl-C saves the map and times.
 
-### 7.7 Simulator, training and evaluation
+### 7.5 Simulator, training and evaluation
 
 Everything for the RL planner is in [train_ppo_exploration/README.md](train_ppo_exploration/README.md):
 
@@ -379,34 +372,9 @@ Everything for the RL planner is in [train_ppo_exploration/README.md](train_ppo_
 - Details: [model/README.md](train_ppo_exploration/model/README.md) (network, trainer options) and
   [rl/README.md](train_ppo_exploration/rl/README.md) (simulator)
 
-### 7.8 Other tools
-
-```bash
-python3 rotation_test.py           # turns on the spot, compares gyro vs LiDAR (needs launch running)
-python3 scan_stats.py              # LiDAR drop-out / noise statistics for the simulator
-```
-
----
-
-## 8. Known issues and future work
-
-- **Low obstacles**: the LiDAR can't see things below its height (table legs, cables). The car can get stuck, and the wheels then spin. IMU bump detection exists only in `pc/deprecated/explore_frontier_latest.py` (threshold not tuned).
-- **Turning**:
-  - The real turn rate is several times the command (MIN_PWM 18 % floor).
-  - The scan time stamp lags by about 70 ms, so scans smear during turns.
-  - To do: measure MIN_PWM, add a time-stamp offset and de-skew in the bridge.
-- **RL**:
-  - The checkpoint has not seen offices, L-shapes or halls yet (curriculum stage 2). It can get stuck repeating the same goal.
-  - `coverage` and `time/max_time` inputs use the true area in the simulator (privileged information). Next version: observable inputs for the actor and an asymmetric critic.
-- **Data size**: the real-car comparison has few runs (RL n = 2, Claude n = 1).
-- **Sensors**: adding sensors (bumper, ToF or depth camera) would avoid many special cases in software.
-
 ---
 
 ## Appendix: hardware checks and troubleshooting
-
-Do these checks once after building or re-wiring the car. (They replace the old `README_step1.md` /
-`README_step2.md`, now in `pc/deprecated/`.)
 
 ### A.1 Firmware settings and flashing
 
@@ -419,44 +387,7 @@ Do these checks once after building or re-wiring the car. (They replace the old 
 - The serial monitor prints one line per second; `lidar ... pkt/s` should be about **375**. If it is 0, check that
   the LD19 has 5 V, its Tx goes to GPIO18, and its PWM pin is on GND.
 
-### A.2 Motor and encoder directions (wheels off the ground)
-
-Run `python3 teleop_udp.py <car IP>` (no ROS). `link: OK` and `telemetry 50 Hz` mean the connection works.
-**Front = the caster end** (the flat side).
-
-| key `1` (left wheel only, should drive the car forward, LEFT speed positive) | fix |
-|---|---|
-| the right wheel turns | motor wires of channels A and B are swapped: swap them |
-| the wheel turns backwards | `LEFT_MOTOR_INVERT` = 1 |
-| forwards, but the speed is negative | `LEFT_ENC_INVERT` = 1 |
-
-Key `2` checks the right wheel the same way (`RIGHT_...`). Re-flash after every change in `car_config.h`.
-
-### A.3 `TICKS_PER_REV` and `MAX_WHEEL_SPEED`
-
-1. `TICKS_PER_REV`: press space (stop), note the ticks, turn the wheel by hand **exactly one turn**; the difference
-   is `TICKS_PER_REV`. Do this first.
-2. `MAX_WHEEL_SPEED`: press `4` (both wheels at 80 % PWM), wait until the speed is steady;
-   `MAX_WHEEL_SPEED` ≈ speed / 0.8. Press `0` to stop.
-
-On the floor (`w`/`s` speed, `a`/`d` turn, space stop, `o` reset odometry): driving 1 m should give x ≈ 1.00, one turn
-on the spot ≈ 360°. The final calibration (`gyro_scale`, `wheel_base`) is in [3.7](#37-calibration).
-
-### A.4 IMU axes (MPU6050)
-
-In `teleop_udp.py`, IMU column:
-
-| action | expected |
-|---|---|
-| lying flat | acc z ≈ **+1.0 g**, x and y ≈ 0 |
-| lift the front | acc x **positive** |
-| lift the left side | acc y **positive** |
-| turn left on the spot (`a`) | gyro z **positive**, gyro heading increases |
-
-If not, change `IMU_FWD_AXIS/SIGN`, `IMU_LEFT_AXIS/SIGN`, `IMU_UP_AXIS/SIGN` in `car_config.h`
-(AXIS: 0 = chip x, 1 = y, 2 = z; SIGN: +1 or -1), then build and flash. In ROS: `ros2 topic echo /imu`.
-
-### A.5 LiDAR position and direction (do this before any mapping)
+### A.2 LiDAR position and direction (do this before any mapping)
 
 - `laser_x` / `laser_y` (launch arguments): LiDAR centre in metres **in front of** / **to the left of** the
   centre between the wheels (negative = behind / to the right).
@@ -474,7 +405,7 @@ If not, change `IMU_FWD_AXIS/SIGN`, `IMU_LEFT_AXIS/SIGN`, `IMU_UP_AXIS/SIGN` in 
 - Then put the box on the car's **left**. If it appears on the right (mirrored), add `lidar_clockwise:=false`.
 - A wrong direction makes the map worse and worse while driving.
 
-### A.6 Mapping by hand: tips and saving
+### A.3 Mapping tips and saving
 
 - Drive **slowly** (about 0.1 m/s straight, slow turns); fast turns smear the scans.
 - Go along the walls and **come back to the start**: slam_toolbox then corrects the whole map (loop closure).
@@ -484,7 +415,7 @@ If not, change `IMU_FWD_AXIS/SIGN`, `IMU_LEFT_AXIS/SIGN`, `IMU_UP_AXIS/SIGN` in 
   `ros2 run nav2_map_server map_saver_cli -f ~/maps/room` (writes `room.pgm` + `room.yaml`).
 - Always stop the exploration program **before** closing the launch, or the map is gone.
 
-### A.7 `explore_frontier.py` parameters
+### A.4 `explore_frontier.py` parameters
 
 Add after `--ros-args`, e.g. `python3 explore_frontier.py --ros-args -p speed:=0.12`.
 
@@ -506,14 +437,13 @@ Add after `--ros-args`, e.g. `python3 explore_frontier.py --ros-args -p speed:=0
 rviz colours: open edges yellow = reachable, purple = no way there, grey = given up / visited; pink sphere = goal;
 blue line = planned path; green line = driven route. (Red dots are LiDAR points.)
 
-### A.8 Troubleshooting
+### A.5 Troubleshooting
 
 | symptom | what to check |
 |---|---|
 | bridge prints `NO LiDAR scans` | serial monitor: is `lidar pkt/s` 0? (see A.1) |
 | rviz: `No map received` | wait a few seconds; otherwise look for slam_toolbox errors in the launch log |
-| double walls / ghost walls | LiDAR direction (A.5), or odometry: turn once on the spot and check the heading ≈ 360° (A.3, [3.7](#37-calibration)) |
+| double walls / ghost walls | LiDAR direction (A.2), or odometry calibration ([3.7](#37-calibration)) |
 | the map slowly bends | drive slower, especially in turns |
 | serial monitor shows `RUN`, but the PC keeps saying `waiting for the car` | Windows blocks the UDP replies to WSL: add the firewall rule from section 6 |
-| bridge can't open port 9001 | close `teleop_udp.py` first (both use UDP 9001) |
 | the car stops by itself | it stops if no command arrives for 0.5 s (Wi-Fi drop, program closed); this is the failsafe |
